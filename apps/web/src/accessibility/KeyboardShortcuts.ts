@@ -131,6 +131,8 @@ export enum KeyBindingAction {
     SelectPrevUnreadRoom = "KeyBinding.previousUnreadRoom",
     /** Select next room with unread messages */
     SelectNextUnreadRoom = "KeyBinding.nextUnreadRoom",
+    /** Mark all rooms in the current space as read */
+    MarkActiveSpaceAsRead = "KeyBinding.markActiveSpaceAsRead",
 
     /** Switches to a space by number */
     SwitchToSpaceByNumber = "KeyBinding.switchToSpaceByNumber",
@@ -309,6 +311,7 @@ export const CATEGORIES: Record<CategoryName, ICategory> = {
             KeyBindingAction.FilterRooms,
             KeyBindingAction.SelectNextUnreadRoom,
             KeyBindingAction.SelectPrevUnreadRoom,
+            KeyBindingAction.MarkActiveSpaceAsRead,
             KeyBindingAction.SelectNextRoom,
             KeyBindingAction.SelectPrevRoom,
             KeyBindingAction.OpenUserSettings,
@@ -340,6 +343,7 @@ export const DESKTOP_SHORTCUTS = [
     KeyBindingAction.SwitchToSpaceByNumber,
     KeyBindingAction.PreviousVisitedRoomOrSpace,
     KeyBindingAction.NextVisitedRoomOrSpace,
+    KeyBindingAction.MarkActiveSpaceAsRead,
 ];
 
 export const MAC_ONLY_SHORTCUTS = [KeyBindingAction.OpenUserSettings];
@@ -570,6 +574,14 @@ export const KEYBOARD_SHORTCUTS: IKeyboardShortcuts = {
             key: Key.ARROW_UP,
         },
         displayName: _td("keyboard|prev_unread_room"),
+    },
+    [KeyBindingAction.MarkActiveSpaceAsRead]: {
+        default: {
+            ctrlOrCmdKey: true,
+            shiftKey: true,
+            key: Key.M,
+        },
+        displayName: _td("keyboard|mark_space_as_read"),
     },
     [KeyBindingAction.SelectNextRoom]: {
         default: {

@@ -18,6 +18,8 @@ export class MockedViewModel extends MockViewModel<RoomListHeaderViewSnapshot> i
     public createRoom = vi.fn<() => void>();
     public createVideoRoom = vi.fn<() => void>();
     public openSpaceHome = vi.fn<() => void>();
+    public onSpaceMenuOpen = vi.fn<() => void>();
+    public markSpaceAsRead = vi.fn<() => void>();
     public openSpaceSettings = vi.fn<() => void>();
     public inviteInSpace = vi.fn<() => void>();
     public sort = vi.fn<() => void>();

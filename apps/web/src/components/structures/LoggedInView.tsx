@@ -527,6 +527,16 @@ class LoggedInView extends React.Component<IProps, IState> {
                     unread: true,
                 });
                 break;
+            case KeyBindingAction.MarkActiveSpaceAsRead: {
+                const keyboardEvent: KeyboardEvent = "nativeEvent" in ev ? ev.nativeEvent : ev;
+                if (keyboardEvent.isComposing) break;
+                if (!ev.repeat && !Modal.hasDialogs() && this.context.spaceStore.activeSpaceRoom) {
+                    // Resolve the target before a queued space switch can change it.
+                    dis.fire(Action.MarkActiveSpaceAsRead, true);
+                }
+                handled = true;
+                break;
+            }
             case KeyBindingAction.PreviousVisitedRoomOrSpace:
                 PlatformPeg.get()?.navigateForwardBack(true);
                 handled = true;

@@ -7,6 +7,7 @@
 
 import React, { type JSX, useState } from "react";
 import { IconButton, Menu, MenuItem } from "@vector-im/compound-web";
+import { MarkAsReadIcon } from "@vector-im/compound-design-tokens/assets/web/icons";
 import ChevronDownIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-down";
 import HomeIcon from "@vector-im/compound-design-tokens/assets/web/icons/home";
 import SettingsIcon from "@vector-im/compound-design-tokens/assets/web/icons/settings";
@@ -28,7 +29,7 @@ interface SpaceMenuViewProps {
 /**
  * A menu component that provides space-specific actions.
  * Displays a dropdown menu with options to navigate to space home, invite users,
- * access preferences, and manage space settings.
+ * mark rooms as read, access preferences, and manage space settings.
  *
  * @example
  * ```tsx
@@ -37,13 +38,16 @@ interface SpaceMenuViewProps {
  */
 export function SpaceMenuView({ vm }: SpaceMenuViewProps): JSX.Element {
     const { translate: _t } = useI18n();
-    const { canInviteInSpace, canAccessSpaceSettings, title } = useViewModel(vm);
+    const { canInviteInSpace, canAccessSpaceSettings, canMarkSpaceAsRead, title } = useViewModel(vm);
     const [open, setOpen] = useState(false);
 
     return (
         <Menu
             open={open}
-            onOpenChange={setOpen}
+            onOpenChange={(isOpen) => {
+                if (isOpen) vm.onSpaceMenuOpen();
+                setOpen(isOpen);
+            }}
             title={title}
             align="start"
             trigger={
@@ -61,6 +65,14 @@ export function SpaceMenuView({ vm }: SpaceMenuViewProps): JSX.Element {
             <MenuItem Icon={HomeIcon} label={_t("room_list|space_menu|home")} onSelect={vm.openSpaceHome} hideChevron />
             {canInviteInSpace && (
                 <MenuItem Icon={UserAddIcon} label={_t("action|invite")} onSelect={vm.inviteInSpace} hideChevron />
+            )}
+            {canMarkSpaceAsRead && (
+                <MenuItem
+                    Icon={MarkAsReadIcon}
+                    label={_t("room_list|space_menu|mark_as_read")}
+                    onSelect={vm.markSpaceAsRead}
+                    hideChevron
+                />
             )}
             <MenuItem
                 Icon={PreferencesIcon}

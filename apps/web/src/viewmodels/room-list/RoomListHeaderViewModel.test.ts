@@ -8,7 +8,17 @@
 // @vitest-environment happy-dom
 
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
-import { JoinRule, type MatrixClient, type Room, RoomEvent, RoomType } from "matrix-js-sdk/src/matrix";
+import {
+    EventType,
+    JoinRule,
+    type MatrixClient,
+    MatrixEvent,
+    NotificationCountType,
+    Room,
+    RoomEvent,
+    RoomType,
+} from "matrix-js-sdk/src/matrix";
+import { KnownMembership } from "matrix-js-sdk/src/types";
 import { createTestClient, mkSpace, TestSDKContext } from "test-utils";
 
 import { RoomListHeaderViewModel } from "./RoomListHeaderViewModel";
@@ -30,6 +40,8 @@ import { shouldShowComponent } from "../../customisations/helpers/UIComponents";
 import { UIComponent } from "../../settings/UIFeature";
 import PosthogTrackers from "../../PosthogTrackers";
 import { ReleaseAnnouncementStore } from "../../stores/ReleaseAnnouncementStore";
+import { CHATS_TAG } from "../../stores/room-list-v3/section";
+import * as ErrorUtils from "../../utils/ErrorUtils";
 
 vi.mock("../../PosthogTrackers", () => ({
     default: {
@@ -88,6 +100,108 @@ describe("RoomListHeaderViewModel", () => {
     afterEach(() => {
         vi.restoreAllMocks();
         vm.dispose();
+    });
+
+    describe("markSpaceAsRead", () => {
+        it("does not run from Home", async () => {
+            vi.spyOn(sdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(null);
+            const getRooms = vi.spyOn(RoomListStoreV3.instance, "getSortedRoomsInActiveSpace");
+            vm = new RoomListHeaderViewModel({ matrixClient, spaceStore: sdkContext.spaceStore });
+
+            await vm.markSpaceAsRead();
+
+            expect(getRooms).not.toHaveBeenCalled();
+        });
+
+        it("clears unread indicators in the active space while preserving outside notifications and invites", async () => {
+            const joined = (id: string): Room => {
+                const room: Room = new Room(id, matrixClient, matrixClient.getSafeUserId());
+                room.updateMyMembership(KnownMembership.Join);
+                room.setUnreadNotificationCount(NotificationCountType.Total, 1);
+                return room;
+            };
+            const room: Room = joined("!unread:server");
+            const outside: Room = joined("!outside:server");
+            const manuallyUnread: Room = joined("!manual:server");
+            manuallyUnread.setUnreadNotificationCount(NotificationCountType.Total, 0);
+            manuallyUnread.addAccountData([
+                new MatrixEvent({ type: EventType.MarkedUnread, content: { unread: true } }),
+            ]);
+            const invitation: Room = joined("!invite:server");
+            invitation.updateMyMembership(KnownMembership.Invite);
+            vi.spyOn(matrixClient, "getRooms").mockReturnValue([room, outside, manuallyUnread, invitation]);
+            const setRoomAccountData = vi.spyOn(matrixClient, "setRoomAccountData").mockResolvedValue({});
+            vi.spyOn(sdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(mockSpace);
+            const getRooms = vi.spyOn(RoomListStoreV3.instance, "getSortedRoomsInActiveSpace").mockReturnValue({
+                spaceId: mockSpace.roomId,
+                sections: [{ tag: CHATS_TAG, rooms: [room, manuallyUnread, invitation] }],
+            });
+            vm = new RoomListHeaderViewModel({ matrixClient, spaceStore: sdkContext.spaceStore });
+
+            defaultDispatcher.fire(Action.MarkActiveSpaceAsRead, true);
+
+            await vi.waitFor(() => expect(room.getUnreadNotificationCount()).toBe(0));
+            expect(getRooms).toHaveBeenCalledWith();
+            expect(outside.getUnreadNotificationCount()).toBe(1);
+            expect(invitation.getUnreadNotificationCount()).toBe(1);
+            expect(setRoomAccountData).toHaveBeenCalledExactlyOnceWith(manuallyUnread.roomId, EventType.MarkedUnread, {
+                unread: false,
+            });
+        });
+
+        it("reports a failed room update and continues with subsequent rooms", async () => {
+            const rooms: Room[] = Array.from({ length: 5 }, (_, i) => {
+                const room: Room = new Room(`!unread${i}:server`, matrixClient, matrixClient.getSafeUserId());
+                room.updateMyMembership(KnownMembership.Join);
+                room.setUnreadNotificationCount(NotificationCountType.Total, 1);
+                return room;
+            });
+            rooms[0].addAccountData([new MatrixEvent({ type: EventType.MarkedUnread, content: { unread: true } })]);
+            const error: Error = new Error("Unavailable");
+            vi.spyOn(matrixClient, "setRoomAccountData").mockRejectedValue(error);
+            const showError = vi.spyOn(ErrorUtils, "logErrorAndShowErrorDialog").mockImplementation(() => {});
+            vi.spyOn(sdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(mockSpace);
+            vi.spyOn(RoomListStoreV3.instance, "getSortedRoomsInActiveSpace").mockReturnValue({
+                spaceId: mockSpace.roomId,
+                sections: [{ tag: CHATS_TAG, rooms }],
+            });
+            vm = new RoomListHeaderViewModel({ matrixClient, spaceStore: sdkContext.spaceStore });
+
+            await vm.markSpaceAsRead();
+
+            expect(rooms.map((room) => room.getUnreadNotificationCount())).toEqual([1, 0, 0, 0, 0]);
+            expect(showError).toHaveBeenCalledExactlyOnceWith("Some rooms could not be marked as read", error);
+        });
+
+        it("retries a rejected receipt after the room's local unread indicator clears", async () => {
+            const room: Room = new Room("!retry:server", matrixClient, matrixClient.getSafeUserId());
+            room.updateMyMembership(KnownMembership.Join);
+            room.setUnreadNotificationCount(NotificationCountType.Total, 1);
+            vi.spyOn(room, "getLastLiveEvent").mockReturnValue(new MatrixEvent({ event_id: "$latest" }));
+            const sendReadReceipt = vi
+                .spyOn(matrixClient, "sendReadReceipt")
+                .mockRejectedValueOnce(new Error("Unavailable"))
+                .mockResolvedValue({});
+            vi.spyOn(ErrorUtils, "logErrorAndShowErrorDialog").mockImplementation(() => {});
+            vi.spyOn(sdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(mockSpace);
+            vi.spyOn(RoomListStoreV3.instance, "getSortedRoomsInActiveSpace").mockReturnValue({
+                spaceId: mockSpace.roomId,
+                sections: [{ tag: CHATS_TAG, rooms: [room] }],
+            });
+            vm = new RoomListHeaderViewModel({ matrixClient, spaceStore: sdkContext.spaceStore });
+
+            await vm.markSpaceAsRead();
+            expect(room.getUnreadNotificationCount()).toBe(0);
+            vm.onSpaceMenuOpen();
+            expect(vm.getSnapshot().canMarkSpaceAsRead).toBe(true);
+
+            await vm.markSpaceAsRead();
+            await vm.markSpaceAsRead();
+
+            expect(sendReadReceipt).toHaveBeenCalledTimes(2);
+            vm.onSpaceMenuOpen();
+            expect(vm.getSnapshot().canMarkSpaceAsRead).toBe(false);
+        });
     });
 
     describe("snapshot", () => {

@@ -5,10 +5,11 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
+import { type Locator } from "@playwright/test";
 import { rejectToast } from "@element-hq/element-web-playwright-common";
 
 import { test, expect } from "../../../element-web-test";
-import { getHeaderSection } from "./utils";
+import { getHeaderSection, getRoomList } from "./utils";
 
 test.describe("Header section of the room list", () => {
     test.beforeEach(async ({ page, app, user }) => {
@@ -74,5 +75,58 @@ test.describe("Header section of the room list", () => {
         await page.getByRole("menuitem", { name: "Space Settings" }).click();
         await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
         await app.closeDialog();
+    });
+
+    test("marks only rooms in the active space as read", async ({ page, app, user, bot }) => {
+        const spaceName: string = "Project Space";
+        const firstRoom: string = "Project discussion";
+        const secondRoom: string = "Project planning";
+        const outsideRoom: string = "Separate discussion";
+        const botUserId: string = bot.credentials!.userId;
+        const firstRoomId: string = await app.client.createRoom({ name: firstRoom, invite: [botUserId] });
+        const secondRoomId: string = await app.client.createRoom({ name: secondRoom, invite: [botUserId] });
+        const outsideRoomId: string = await app.client.createRoom({ name: outsideRoom, invite: [botUserId] });
+
+        await app.client.createSpace({
+            name: spaceName,
+            initial_state: [firstRoomId, secondRoomId].map((roomId) => ({
+                type: "m.space.child",
+                state_key: roomId,
+                content: { via: [user.homeServer] },
+            })),
+        });
+        await app.viewSpaceHomeByName(spaceName);
+
+        for (const roomId of [firstRoomId, secondRoomId, outsideRoomId]) {
+            await bot.joinRoom(roomId);
+            await bot.sendMessage(roomId, "A new message");
+        }
+
+        const roomList: Locator = getRoomList(page);
+        const firstRoomTile: Locator = roomList.getByLabel(new RegExp(`^Open room ${firstRoom}`));
+        const secondRoomTile: Locator = roomList.getByLabel(new RegExp(`^Open room ${secondRoom}`));
+        const firstBadge: Locator = firstRoomTile.getByTestId("notification-decoration");
+        const secondBadge: Locator = secondRoomTile.getByTestId("notification-decoration");
+        await expect(firstBadge).toHaveText("1");
+        await expect(secondBadge).toHaveText("1");
+
+        const spaceMenu: Locator = getHeaderSection(page).getByRole("button", { name: "Open space menu" });
+        const markAsRead: Locator = page.getByRole("menuitem", { name: "Mark space as read" });
+        await spaceMenu.click();
+        await markAsRead.click();
+
+        await expect(firstBadge).not.toBeVisible();
+        await expect(secondBadge).not.toBeVisible();
+        await expect(firstRoomTile).toBeVisible();
+        await expect(secondRoomTile).toBeVisible();
+
+        await spaceMenu.click();
+        await expect(page.getByRole("menuitem", { name: "Space home" })).toBeVisible();
+        await expect(markAsRead).not.toBeVisible();
+        await page.keyboard.press("Escape");
+
+        await page.getByRole("tree", { name: "Spaces" }).getByRole("button", { name: "Home", exact: true }).click();
+        const outsideRoomTile: Locator = roomList.getByLabel(new RegExp(`^Open room ${outsideRoom}`));
+        await expect(outsideRoomTile.getByTestId("notification-decoration")).toHaveText("1");
     });
 });

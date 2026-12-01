@@ -23,6 +23,7 @@ import {
     ProfileKeyMSC4175Timezone,
     SyncState,
     MatrixError,
+    type Room,
 } from "matrix-js-sdk/src/matrix";
 import { MediaHandler } from "matrix-js-sdk/src/webrtc/mediaHandler";
 import { logger } from "matrix-js-sdk/src/logger";
@@ -34,7 +35,10 @@ import {
     mockClientMethodsRooms,
     mockClientMethodsServer,
     mockClientMethodsUser,
+    mkSpace,
+    mockPlatformPeg,
     TestSDKContext,
+    unmockPlatformPeg,
 } from "test-utils";
 
 import LoggedInView from "./LoggedInView";
@@ -49,6 +53,7 @@ import Modal from "../../Modal";
 import { SETTINGS } from "../../settings/Settings";
 import ToastStore from "../../stores/ToastStore";
 import { ModuleApi } from "../../modules/Api";
+import { IS_MAC } from "../../Keyboard";
 
 describe("<LoggedInView />", () => {
     const userId = "@alice:domain.org";
@@ -452,6 +457,70 @@ describe("<LoggedInView />", () => {
         getComponent();
         await userEvent.keyboard("{Control>}k{/Control}");
         expect(defaultDispatcher.fire).toHaveBeenCalledWith(Action.OpenSpotlight);
+    });
+
+    describe("marking the current space as read from the keyboard", () => {
+        const shortcut: KeyboardEventInit = {
+            key: "M",
+            code: "KeyM",
+            ctrlKey: !IS_MAC,
+            metaKey: IS_MAC,
+            shiftKey: true,
+        };
+
+        beforeEach(() => {
+            mockPlatformPeg({ overrideBrowserShortcuts: () => true });
+            const space: Room = mkSpace(mockClient, "!space:domain.org");
+            vi.spyOn(mockSdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(space);
+            vi.spyOn(Modal, "hasDialogs").mockReturnValue(false);
+            vi.spyOn(defaultDispatcher, "fire").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            unmockPlatformPeg();
+            vi.spyOn(mockSdkContext.spaceStore, "activeSpaceRoom", "get").mockRestore();
+            vi.spyOn(Modal, "hasDialogs").mockRestore();
+            vi.spyOn(defaultDispatcher, "fire").mockRestore();
+        });
+
+        it("dispatches the action when the shortcut is pressed in Element Desktop", () => {
+            getComponent();
+            fireEvent.keyDown(document.body, shortcut);
+            expect(defaultDispatcher.fire).toHaveBeenCalledExactlyOnceWith(Action.MarkActiveSpaceAsRead, true);
+        });
+
+        it("ignores the shortcut outside a space", () => {
+            vi.spyOn(mockSdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(null);
+            getComponent();
+            fireEvent.keyDown(document.body, shortcut);
+            expect(defaultDispatcher.fire).not.toHaveBeenCalled();
+        });
+
+        it("ignores the shortcut while a dialog is open", () => {
+            vi.mocked(Modal.hasDialogs).mockReturnValue(true);
+            getComponent();
+            fireEvent.keyDown(document.body, shortcut);
+            expect(defaultDispatcher.fire).not.toHaveBeenCalled();
+        });
+
+        it("ignores keyboard repeats", () => {
+            getComponent();
+            fireEvent.keyDown(document.body, { ...shortcut, repeat: true });
+            expect(defaultDispatcher.fire).not.toHaveBeenCalled();
+        });
+
+        it("ignores the shortcut while composing input", () => {
+            getComponent();
+            fireEvent.keyDown(document.body, { ...shortcut, isComposing: true });
+            expect(defaultDispatcher.fire).not.toHaveBeenCalled();
+        });
+
+        it("leaves the shortcut available to browsers", () => {
+            mockPlatformPeg({ overrideBrowserShortcuts: () => false });
+            getComponent();
+            expect(fireEvent.keyDown(document.body, shortcut)).toBe(true);
+            expect(defaultDispatcher.fire).not.toHaveBeenCalled();
+        });
     });
 
     describe("timezone updates", () => {

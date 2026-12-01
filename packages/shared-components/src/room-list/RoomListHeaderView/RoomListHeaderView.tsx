@@ -35,6 +35,8 @@ export interface RoomListHeaderViewSnapshot {
      * True if there is an active space
      */
     displaySpaceMenu: boolean;
+    /** Whether any room in the space can be marked as read. */
+    canMarkSpaceAsRead: boolean;
     /**
      * Whether the user can start a chat
      */
@@ -96,6 +98,12 @@ export interface RoomListHeaderViewActions {
      * Open the active space home
      */
     openSpaceHome: () => void;
+    /** Refresh space actions when the menu opens. */
+    onSpaceMenuOpen: () => void;
+    /**
+     * Mark the rooms in the active space as read
+     */
+    markSpaceAsRead: () => void;
     /**
      * Display the space invite dialog
      */

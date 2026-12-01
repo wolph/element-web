@@ -411,6 +411,11 @@ export enum Action {
     UserActivity = "user_activity",
 
     /**
+     * Mark all conversations in the active space as read.
+     */
+    MarkActiveSpaceAsRead = "mark_active_space_as_read",
+
+    /**
      * Fired to request collapsing all room list sections.
      */
     RoomListCollapseAllSections = "room_list_collapse_all_sections",

@@ -53,6 +53,16 @@ describe("<SpaceMenuView />", () => {
         expect(screen.getByRole("menuitem", { name: "Space home" })).toBeInTheDocument();
     });
 
+    it("hides the read action when there are no unread conversations", async () => {
+        const user = userEvent.setup();
+        const vm = new MockedViewModel({ ...defaultSnapshot, canMarkSpaceAsRead: false });
+        render(<SpaceMenuView vm={vm} />);
+
+        await user.click(screen.getByRole("button", { name: "Open space menu" }));
+
+        expect(screen.queryByRole("menuitem", { name: "Mark space as read" })).not.toBeInTheDocument();
+    });
+
     it("should hide space settings option when canAccessSpaceSettings is false", async () => {
         const user = userEvent.setup();
 
@@ -76,6 +86,17 @@ describe("<SpaceMenuView />", () => {
         await user.click(screen.getByRole("menuitem", { name: "Space home" }));
 
         expect(vm.openSpaceHome).toHaveBeenCalledTimes(1);
+    });
+
+    it("marks the active space as read when selected from the menu", async () => {
+        const user = userEvent.setup();
+        const vm = new MockedViewModel(defaultSnapshot);
+        render(<SpaceMenuView vm={vm} />);
+
+        await user.click(screen.getByRole("button", { name: "Open space menu" }));
+        await user.click(screen.getByRole("menuitem", { name: "Mark space as read" }));
+
+        expect(vm.markSpaceAsRead).toHaveBeenCalledTimes(1);
     });
 
     it("should call inviteInSpace when Invite is clicked", async () => {

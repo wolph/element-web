@@ -271,6 +271,7 @@
         },
         "space_menu": {
             "home": "Space home",
+            "mark_as_read": "Mark space as read",
             "space_settings": "Space settings"
         },
         "unread_messages": "Unread messages"

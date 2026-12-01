@@ -1473,6 +1473,7 @@
         "jump_room_search": "Jump to room search",
         "jump_to_read_marker": "Jump to oldest unread message",
         "keyboard_shortcuts_tab": "Open this settings tab",
+        "mark_space_as_read": "Mark all rooms in the current space as read",
         "navigate_next_history": "Next recently visited room or space",
         "navigate_next_message_edit": "Navigate to next message to edit",
         "navigate_prev_history": "Previous recently visited room or space",
@@ -2150,6 +2151,7 @@
         "failed_remove_tag": "Failed to remove tag %(tagName)s from room",
         "failed_set_dm_tag": "Failed to set direct message tag",
         "list_title": "Room list",
+        "mark_space_read_failed": "Some rooms could not be marked as read",
         "more_options": {
             "leave_room": "Leave room"
         },
