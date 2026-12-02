@@ -5,22 +5,13 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
-import {
-    JoinRule,
-    type MatrixClient,
-    NotificationCountType,
-    type Room,
-    RoomEvent,
-    RoomType,
-} from "matrix-js-sdk/src/matrix";
+import { JoinRule, type MatrixClient, type Room, RoomEvent, RoomType } from "matrix-js-sdk/src/matrix";
 import {
     BaseViewModel,
     type RoomListHeaderViewSnapshot,
     type RoomListHeaderViewModel as RoomListHeaderViewModelInterface,
     type SortOption,
 } from "@element-hq/web-shared-components";
-import { KnownMembership } from "matrix-js-sdk/src/types";
-import { chunk } from "lodash";
 
 import defaultDispatcher from "../../dispatcher/dispatcher";
 import PosthogTrackers from "../../PosthogTrackers";
@@ -44,12 +35,7 @@ import { createRoom, hasCreateRoomRights } from "./utils";
 import { shouldShowComponent } from "../../customisations/helpers/UIComponents";
 import { UIComponent } from "../../settings/UIFeature";
 import { ReleaseAnnouncementStore } from "../../stores/ReleaseAnnouncementStore";
-import { doesRoomHaveUnreadMessages } from "../../Unread";
-import { _t } from "../../languageHandler";
-import { logErrorAndShowErrorDialog } from "../../utils/ErrorUtils";
-import { clearRoomNotification, getMarkedUnreadState } from "../../utils/notifications";
-
-const READ_RECEIPT_BATCH_SIZE: number = 4;
+import { getUnreadSpaceRooms, markSpaceRoomsAsRead } from "../../utils/spaceReadStatus";
 
 export interface Props {
     /**
@@ -75,8 +61,6 @@ export class RoomListHeaderViewModel
      * Used to manage event listeners.
      */
     private activeSpace: Room | null;
-    private readonly roomsBeingMarkedAsRead: Set<string> = new Set();
-    private readonly roomsWithFailedReadUpdates: Set<string> = new Set();
 
     public constructor(props: Props) {
         super(props, getInitialSnapshot(props.spaceStore, props.matrixClient));
@@ -202,58 +186,23 @@ export class RoomListHeaderViewModel
     };
 
     /** Mark the unread conversations in the active space as read, irrespective of room-list filters. */
-    public markSpaceAsRead = async (): Promise<void> => {
-        const rooms: Room[] = this.getUnreadRoomsInActiveSpace();
-        for (const room of rooms) this.roomsBeingMarkedAsRead.add(room.roomId);
-
-        let failure: PromiseRejectedResult | undefined;
-        try {
-            // A large space can contain hundreds of rooms. Limit simultaneous requests to the homeserver.
-            for (const batch of chunk(rooms, READ_RECEIPT_BATCH_SIZE)) {
-                const results = await Promise.allSettled(
-                    batch.map((room) => clearRoomNotification(room, this.props.matrixClient)),
-                );
-                for (const [index, result] of results.entries()) {
-                    const roomId: string = batch[index].roomId;
-                    if (result.status === "rejected") {
-                        // The SDK updates the local receipt even if the request fails.
-                        this.roomsWithFailedReadUpdates.add(roomId);
-                        failure ??= result;
-                    } else {
-                        this.roomsWithFailedReadUpdates.delete(roomId);
-                    }
-                }
-            }
-        } finally {
-            for (const room of rooms) this.roomsBeingMarkedAsRead.delete(room.roomId);
-        }
-
-        if (failure) logErrorAndShowErrorDialog(_t("room_list|mark_space_read_failed"), failure.reason);
-    };
+    public markSpaceAsRead = (): Promise<void> =>
+        markSpaceRoomsAsRead(this.props.matrixClient, this.getRoomsInActiveSpace());
 
     public onSpaceMenuOpen = (): void => {
-        this.snapshot.merge({ canMarkSpaceAsRead: this.getUnreadRoomsInActiveSpace().length > 0 });
+        const rooms: Room[] = getUnreadSpaceRooms(this.props.matrixClient, this.getRoomsInActiveSpace());
+        this.snapshot.merge({ canMarkSpaceAsRead: rooms.length > 0 });
     };
 
-    private getUnreadRoomsInActiveSpace(): Room[] {
+    private getRoomsInActiveSpace(): Room[] {
         const space: Room | null = this.props.spaceStore.activeSpaceRoom;
         if (!space) return [];
 
         const { spaceId, sections } = RoomListStoreV3.instance.getSortedRoomsInActiveSpace();
         if (spaceId !== space.roomId) return [];
 
-        return sections.flatMap(({ rooms }) => rooms).filter(this.shouldMarkRoomAsRead);
+        return sections.flatMap(({ rooms }) => rooms);
     }
-
-    private readonly shouldMarkRoomAsRead = (room: Room): boolean =>
-        room.getMyMembership() === KnownMembership.Join &&
-        !room.isSpaceRoom() &&
-        !this.roomsBeingMarkedAsRead.has(room.roomId) &&
-        (this.roomsWithFailedReadUpdates.has(room.roomId) ||
-            getMarkedUnreadState(room) === true ||
-            room.getUnreadNotificationCount() > 0 ||
-            room.getUnreadNotificationCount(NotificationCountType.Highlight) > 0 ||
-            doesRoomHaveUnreadMessages(room, true));
 
     public inviteInSpace = (): void => {
         if (!this.activeSpace) return;

@@ -9,10 +9,12 @@ Please see LICENSE files in the repository root for full details.
 // @vitest-environment happy-dom
 
 import React from "react";
-import { type MatrixClient, type Room } from "matrix-js-sdk/src/matrix";
+import { type MatrixClient, NotificationCountType, Room } from "matrix-js-sdk/src/matrix";
+import { KnownMembership } from "matrix-js-sdk/src/types";
 import { describe, it, expect, beforeEach, afterEach, vi, type Mocked } from "vitest";
 import { prettyDOM, render, type RenderResult, screen } from "test-utils-rtl";
 import userEvent from "@testing-library/user-event";
+import { createTestClient, mkSpace, TestSDKContext } from "test-utils";
 
 import SpaceContextMenu from "./SpaceContextMenu";
 import MatrixClientContext from "../../../contexts/MatrixClientContext";
@@ -26,6 +28,7 @@ import {
 import { leaveSpace } from "../../../utils/leave-behaviour";
 import { shouldShowComponent } from "../../../customisations/helpers/UIComponents";
 import { UIComponent } from "../../../settings/UIFeature";
+import { SDKContext } from "../../../contexts/SDKContext";
 
 vi.mock("../../../customisations/helpers/UIComponents", () => ({
     shouldShowComponent: vi.fn(),
@@ -89,6 +92,40 @@ describe("<SpaceContextMenu />", () => {
     it("renders menu correctly", () => {
         const { baseElement } = renderComponent();
         expect(prettyDOM(baseElement)).toMatchSnapshot();
+    });
+
+    it("marks the space in the menu as read while leaving the active space alone", async () => {
+        const client: MatrixClient = createTestClient();
+        const sdkContext: TestSDKContext = new TestSDKContext();
+        sdkContext._client = client;
+        const target: Room = mkSpace(client, "!target:server");
+        vi.mocked(target.getMyMembership).mockReturnValue(KnownMembership.Join);
+        const active: Room = mkSpace(client, "!active:server");
+        const inside: Room = new Room("!inside:server", client, client.getSafeUserId());
+        const outside: Room = new Room("!outside:server", client, client.getSafeUserId());
+        for (const room of [inside, outside]) {
+            room.updateMyMembership(KnownMembership.Join);
+            room.setUnreadNotificationCount(NotificationCountType.Total, 1);
+        }
+        vi.spyOn(client, "getVisibleRooms").mockReturnValue([inside, outside]);
+        vi.spyOn(sdkContext.spaceStore, "activeSpaceRoom", "get").mockReturnValue(active);
+        vi.spyOn(sdkContext.spaceStore, "isRoomInSpace").mockImplementation(
+            (spaceId, roomId) => spaceId === target.roomId && roomId === inside.roomId,
+        );
+        const onFinished = vi.fn();
+        render(
+            <SDKContext.Provider value={sdkContext}>
+                <MatrixClientContext.Provider value={client}>
+                    <SpaceContextMenu space={target} onFinished={onFinished} />
+                </MatrixClientContext.Provider>
+            </SDKContext.Provider>,
+        );
+
+        await userEvent.click(screen.getByRole("menuitem", { name: "Mark space as read" }));
+
+        await vi.waitFor(() => expect(inside.getUnreadNotificationCount()).toBe(0));
+        expect(outside.getUnreadNotificationCount()).toBe(1);
+        expect(onFinished).toHaveBeenCalledOnce();
     });
 
     it("renders invite option when space is public", () => {

@@ -8,6 +8,7 @@ Please see LICENSE files in the repository root for full details.
 
 import React, { type JSX, useContext } from "react";
 import { type Room, EventType, RoomType } from "matrix-js-sdk/src/matrix";
+import { KnownMembership } from "matrix-js-sdk/src/types";
 import {
     HomeSolidIcon,
     PlusIcon,
@@ -16,6 +17,7 @@ import {
     SearchIcon,
     PreferencesIcon,
     UserAddIcon,
+    MarkAsReadIcon,
 } from "@vector-im/compound-design-tokens/assets/web/icons";
 
 import { type IProps as IContextMenuProps } from "../../structures/ContextMenu";
@@ -41,6 +43,9 @@ import { shouldShowComponent } from "../../../customisations/helpers/UIComponent
 import { UIComponent } from "../../../settings/UIFeature";
 import PosthogTrackers from "../../../PosthogTrackers";
 import { type ViewRoomPayload } from "../../../dispatcher/payloads/ViewRoomPayload";
+import { SDKContext } from "../../../contexts/SDKContext";
+import { isRoomVisible } from "../../../stores/room-list-v3/isRoomVisible";
+import { getUnreadSpaceRooms, markSpaceRoomsAsRead } from "../../../utils/spaceReadStatus";
 
 interface IProps extends IContextMenuProps {
     space?: Room;
@@ -49,11 +54,30 @@ interface IProps extends IContextMenuProps {
 
 const SpaceContextMenu: React.FC<IProps> = ({ space, hideHeader, onFinished, ...props }) => {
     const cli = useContext(MatrixClientContext);
+    const sdkContext = useContext(SDKContext);
     const userId = cli.getSafeUserId();
     const videoRoomsEnabled = useFeatureEnabled("feature_video_rooms");
     const elementCallVideoRoomsEnabled = useFeatureEnabled("feature_element_call_video_rooms");
 
     if (!space) return null;
+
+    const getRoomsInSpace = (): Room[] =>
+        space.getMyMembership() === KnownMembership.Join
+            ? cli
+                  .getVisibleRooms()
+                  .filter(
+                      (room) => isRoomVisible(room) && sdkContext.spaceStore.isRoomInSpace(space.roomId, room.roomId),
+                  )
+            : [];
+    const canMarkSpaceAsRead: boolean = getUnreadSpaceRooms(cli, getRoomsInSpace()).length > 0;
+
+    const onMarkSpaceAsRead = (ev: ButtonEvent): void => {
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        void markSpaceRoomsAsRead(cli, getRoomsInSpace());
+        onFinished();
+    };
 
     let inviteOption: JSX.Element | null = null;
     if (space.getJoinRule() === "public" || space.canInvite(userId)) {
@@ -248,6 +272,13 @@ const SpaceContextMenu: React.FC<IProps> = ({ space, hideHeader, onFinished, ...
                     onClick={onHomeClick}
                 />
                 {inviteOption}
+                {canMarkSpaceAsRead && (
+                    <IconizedContextMenuOption
+                        icon={<MarkAsReadIcon />}
+                        label={_t("room_list|space_menu|mark_as_read")}
+                        onClick={onMarkSpaceAsRead}
+                    />
+                )}
                 <IconizedContextMenuOption
                     icon={<SearchIcon />}
                     label={canAddRooms ? _t("space|context_menu|manage_and_explore") : _t("space|context_menu|explore")}

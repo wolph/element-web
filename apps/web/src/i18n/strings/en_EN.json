@@ -2162,7 +2162,10 @@
             "invites": "Invites",
             "low_priority": "Low Priority"
         },
-        "show_less": "Show less"
+        "show_less": "Show less",
+        "space_menu": {
+            "mark_as_read": "Mark space as read"
+        }
     },
     "room_settings": {
         "access": {

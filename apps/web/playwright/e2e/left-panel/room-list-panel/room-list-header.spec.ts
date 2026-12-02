@@ -128,5 +128,18 @@ test.describe("Header section of the room list", () => {
         await page.getByRole("tree", { name: "Spaces" }).getByRole("button", { name: "Home", exact: true }).click();
         const outsideRoomTile: Locator = roomList.getByLabel(new RegExp(`^Open room ${outsideRoom}`));
         await expect(outsideRoomTile.getByTestId("notification-decoration")).toHaveText("1");
+
+        await bot.sendMessage(firstRoomId, "Another new message");
+        await bot.sendMessage(secondRoomId, "Another new message");
+        const spaceButton: Locator = await app.getSpacePanelButton(spaceName);
+        await expect(spaceButton.getByRole("button", { name: "Jump to first unread room." })).toBeVisible();
+        await spaceButton.click({ button: "right" });
+        await markAsRead.click();
+
+        await expect(outsideRoomTile.getByTestId("notification-decoration")).toHaveText("1");
+        await expect(spaceButton.getByRole("button", { name: "Jump to first unread room." })).not.toBeVisible();
+        await app.viewSpaceHomeByName(spaceName);
+        await expect(firstBadge).not.toBeVisible();
+        await expect(secondBadge).not.toBeVisible();
     });
 });
